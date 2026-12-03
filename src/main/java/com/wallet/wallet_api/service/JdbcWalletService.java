@@ -1,0 +1,71 @@
+package com.wallet.wallet_api.service;
+
+import com.wallet.wallet_api.dto.AccountResponse;
+import com.wallet.wallet_api.exception.AccountNotFoundException;
+import com.wallet.wallet_api.exception.BalanceOverflowException;
+import com.wallet.wallet_api.exception.InsufficientFundsException;
+import com.wallet.wallet_api.exception.SameAccountTransferException;
+import com.wallet.wallet_api.repository.AccountRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class JdbcWalletService implements WalletService {
+    private final AccountRepository accounts;
+
+    @Override
+    @Transactional
+    public AccountResponse createAccount() {
+        UUID accountId = UUID.randomUUID();
+        accounts.insert(accountId);
+        return new AccountResponse(accountId, 0L);
+    }
+
+    @Override
+    @Transactional
+    public AccountResponse deposit(UUID accountId, long amountPaise) {
+        requirePositiveAmount(amountPaise);
+        credit(accountId, amountPaise);
+        return new AccountResponse(accountId, balanceOf(accountId));
+    }
+
+    @Override
+    @Transactional
+    public void transfer(UUID fromAccountId, UUID toAccountId, long amountPaise) {
+        requirePositiveAmount(amountPaise);
+        if (fromAccountId.equals(toAccountId)) {
+            throw new SameAccountTransferException();
+        }
+        if (!accounts.debitIfFunded(fromAccountId, amountPaise)) {
+            balanceOf(fromAccountId);
+            throw new InsufficientFundsException();
+        }
+        credit(toAccountId, amountPaise);
+    }
+
+    @Override
+    public AccountResponse getBalance(UUID accountId) {
+        return new AccountResponse(accountId, balanceOf(accountId));
+    }
+
+    private long balanceOf(UUID accountId) {
+        return accounts.findBalance(accountId).orElseThrow(AccountNotFoundException::new);
+    }
+
+    private void credit(UUID accountId, long amountPaise) {
+        if (!accounts.creditIfWithinRange(accountId, amountPaise)) {
+            balanceOf(accountId);
+            throw new BalanceOverflowException();
+        }
+    }
+
+    private static void requirePositiveAmount(long amountPaise) {
+        if (amountPaise <= 0) {
+            throw new IllegalArgumentException("Amount must be positive.");
+        }
+    }
+}

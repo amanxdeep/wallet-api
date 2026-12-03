@@ -1,3 +1,14 @@
 spring:
   application:
     name: wallet-api
+  datasource:
+    url: jdbc:sqlite:wallet.db
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 1
+  sql:
+    init:
+      mode: always
+
+server:
+  address: 127.0.0.1
