@@ -35,8 +35,8 @@ A small, local wallet API built with Java 21 and Spring Boot. It creates account
 
 ## 🏗️ Architecture & Design
 
-- **Layered design:** `WalletController` handles HTTP; `WalletService` defines use cases; `JdbcWalletService` owns wallet behavior and transaction boundaries; `AccountRepository` owns SQL access.
-- **JDBC persistence:** Use `JdbcTemplate` and explicit conditional SQL updates against SQLite.
+- **Layered design:** `WalletController` handles HTTP; `WalletService` defines use cases; `JpaWalletService` owns wallet behavior and transaction boundaries; `AccountRepository` owns persistence through Spring Data JPA.
+- **JPA persistence:** Hibernate maps accounts to the existing SQLite table. The repository uses inherited `JpaRepository.save` for account creation and conditional JPQL updates for debits and credits.
 - **Transaction boundary:** `@Transactional` wraps deposits and transfers so domain failures roll back changes.
 - **DTO contracts:** Java records define request and response shapes without exposing database objects.
 - **Centralized exception mapping:** `WalletExceptionHandler` maps domain and framework errors to the documented response envelope.
@@ -47,7 +47,7 @@ A small, local wallet API built with Java 21 and Spring Boot. It creates account
 - **Language:** Java 21
 - **Framework:** Spring Boot 4.2.0
 - **HTTP:** Spring Web MVC
-- **Persistence:** Spring JDBC / `JdbcTemplate`
+- **Persistence:** Spring Data JPA / Hibernate with the community SQLite dialect
 - **Database:** SQLite with the Xerial JDBC driver
 - **Validation:** Jakarta Bean Validation
 - **Connection pool:** HikariCP, configured with one connection for this local demo
@@ -100,7 +100,7 @@ The service listens at `http://127.0.0.1:8080`. On startup, it initializes the s
 
 ## 📋 REST API
 
-All endpoints are under `/api/v1`. Account identifiers are UUIDs. Money values are positive whole paise in JSON integer form.
+All endpoints are under `/api/v1`. Account identifiers are UUIDs. Deposit and transfer amounts are JSON integers from 1 to 9,223,372,036,854,775,807 paise. Returned balances are whole paise from 0 to 9,223,372,036,854,775,807.
 
 Account creation, deposits, and balance lookups return `accountId` and `balancePaise` inside `data`.
 
@@ -267,6 +267,8 @@ Errors use a consistent JSON envelope. `X-Request-Id` is generated for each requ
 - Invalid transfer amounts and unknown JSON fields return `400` and preserve both balances.
 - Concurrent transfers through the single-connection pool cannot spend the same funds twice.
 
+`ExistingSqliteAccountIntegrationTests` starts the app with a populated SQLite file and verifies that JPA can read and update an existing 64-bit balance.
+
 ## 🧭 Limitations
 
 This project intentionally focuses on atomic balance updates in a small local demo:
@@ -277,7 +279,7 @@ This project intentionally focuses on atomic balance updates in a small local de
 - **No ledger or audit history:** Only the current balance is stored; past operations cannot be independently audited or replayed.
 - **No provider-backed funding:** Deposits are simulated by the API.
 - **Single-process local storage:** SQLite and the one-connection pool are intended for local use, not horizontally scaled production traffic.
-- **Schema and API documentation:** Spring initializes the SQLite schema at startup. The HTTP contract is documented above. Flyway and OpenAPI are deferred in the [take-home plan](PLAN.md).
+- **Schema and API documentation:** Spring initializes the SQLite schema at startup and Hibernate validates the entity mapping. The HTTP contract is documented above. Flyway and OpenAPI are deferred in the [take-home plan](PLAN.md).
 
 ## 🚀 Future Improvements
 

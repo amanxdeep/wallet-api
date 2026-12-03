@@ -21,10 +21,10 @@ The application is a local, single-process Spring Boot service. It exposes a sma
 graph LR
     Client["HTTP Client"] -->|JSON over loopback| Controller["WalletController"]
     Controller -->|use case calls| Service["WalletService"]
-    Service --> Impl["JdbcWalletService"]
-    Impl -->|SQL operations| Repository["AccountRepository"]
-    Repository --> Jdbc["JdbcTemplate"]
-    Jdbc --> Pool["HikariCP<br/>max pool size 1"]
+    Service --> Impl["JpaWalletService"]
+    Impl -->|persistence operations| Repository["AccountRepository"]
+    Repository --> Hibernate["Spring Data JPA / Hibernate"]
+    Hibernate --> Pool["HikariCP<br/>max pool size 1"]
     Pool --> DB[("SQLite<br/>wallet.db")]
 
     Config["WalletWebConfiguration<br/>strict JSON, UUID, request ID"] --> Controller
@@ -37,8 +37,8 @@ graph LR
 
 - **`WalletController`** maps HTTP routes to service calls and returns API DTOs.
 - **`WalletService`** defines wallet use cases.
-- **`JdbcWalletService`** validates domain conditions and controls transaction boundaries.
-- **`AccountRepository`** contains SQL statements for account creation, balance lookup, conditional debit, and conditional credit.
+- **`JpaWalletService`** validates domain conditions and controls transaction boundaries.
+- **`AccountRepository`** extends `JpaRepository<Account, UUID>`, inheriting operations such as `save` for account creation, and adds custom JPQL for balance lookups and guarded updates.
 - **`WalletWebConfiguration`** enforces strict JSON parsing, UUID parsing, paise amount parsing, and per-request correlation IDs.
 - **`WalletExceptionHandler`** maps domain and framework errors to a stable response envelope.
 - **SQLite** persists account identifiers and current balances in `wallet.db`.
@@ -60,6 +60,8 @@ src/
 │   │   │   ├── DepositRequest.java
 │   │   │   ├── ErrorResponse.java
 │   │   │   └── TransferRequest.java
+│   │   ├── entity/
+│   │   │   └── Account.java
 │   │   ├── exception/
 │   │   │   ├── AccountNotFoundException.java
 │   │   │   ├── BalanceOverflowException.java
@@ -68,13 +70,14 @@ src/
 │   │   ├── repository/
 │   │   │   └── AccountRepository.java
 │   │   └── service/
-│   │       ├── JdbcWalletService.java
+│   │       ├── JpaWalletService.java
 │   │       └── WalletService.java
 │   └── resources/
 │       ├── application.yaml
 │       └── schema.sql
 └── test/
     └── java/com/wallet/wallet_api/
+        ├── ExistingSqliteAccountIntegrationTests.java
         └── TransferHttpIntegrationTests.java
 ```
 
@@ -87,12 +90,12 @@ flowchart TD
     A["HTTP request"] --> B["Request ID filter<br/>generate X-Request-Id"]
     B --> C["Strict parse<br/>JSON fields, UUIDs, integer paise"]
     C -->|Malformed input| E["400 INVALID_REQUEST"]
-    C -->|Valid request| D["WalletController"]
-    D --> F["Bean Validation<br/>required fields and positive amount"]
+    C -->|Parsed request| F["Spring MVC Bean Validation<br/>required fields and positive amount"]
     F -->|Invalid| E
-    F -->|Valid| G["WalletService"]
-    G --> H["JdbcWalletService"]
-    H --> I["AccountRepository / JdbcTemplate"]
+    F -->|Valid| D["WalletController"]
+    D --> G["WalletService"]
+    G --> H["JpaWalletService"]
+    H --> I["AccountRepository / Spring Data JPA"]
     I --> J[("SQLite")]
     J --> K["Response DTO"]
     K --> L["HTTP success"]
@@ -100,16 +103,16 @@ flowchart TD
     M --> N["JSON error envelope"]
 ```
 
-The amount parser requires a JSON integer token and checks the value against the positive signed 64-bit range before converting it to `long`. UUIDs must use the canonical hyphenated representation. Unknown properties and trailing JSON tokens are rejected.
+Spring MVC deserializes and validates `@Valid` request bodies before invoking the controller method. The amount parser requires a JSON integer token and checks the value against the positive signed 64-bit range before converting it to `long`. UUIDs must use the canonical hyphenated representation. Unknown properties and trailing JSON tokens are rejected. Account creation and balance lookup require an empty body; the controller explicitly rejects a body on those routes.
 
 ## 4. Transfer Transaction
 
-The transfer use case is implemented in `JdbcWalletService.transfer`. It validates the amount and rejects identical account IDs before touching the database. It then performs a guarded debit followed by a guarded credit. Both statements run inside the same Spring-managed transaction.
+The transfer use case is implemented in `JpaWalletService.transfer`. It validates the amount and rejects identical account IDs before touching the database. It then performs a guarded debit followed by a guarded credit. Both statements run inside the same Spring-managed transaction.
 
 ```mermaid
 sequenceDiagram
     participant C as WalletController
-    participant S as JdbcWalletService
+    participant S as JpaWalletService
     participant R as AccountRepository
     participant DB as SQLite
 
@@ -151,7 +154,7 @@ sequenceDiagram
 
 ### Guarded SQL
 
-Debit succeeds only when the account exists and has enough funds:
+Hibernate translates the guarded JPQL queries into SQL. Debit succeeds only when the account exists and has enough funds.
 
 ```sql
 UPDATE accounts
@@ -167,7 +170,7 @@ SET balance_paise = balance_paise + ?
 WHERE id = ? AND balance_paise <= ?
 ```
 
-The final credit parameter is `Long.MAX_VALUE - amountPaise`. Zero changed rows are disambiguated by checking whether the account exists. Exactly one changed row is required for a successful update; any unexpected update count is treated as an internal error.
+The final credit parameter is `Long.MAX_VALUE - amountPaise`. Zero changed rows are disambiguated by checking whether the account exists. The primary key limits each update to one row.
 
 Deposits use the same guarded credit and read the resulting balance before returning. Account creation is also transactional.
 
@@ -193,7 +196,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 - One INR rupee equals 100 paise.
 - Values are stored as SQLite integers and mapped to Java `long`.
 - There are no foreign keys because the current schema has only one table.
-- The schema is initialized by Spring SQL initialization; Flyway migrations are not currently used.
+- Spring SQL initialization creates the local schema and Hibernate validates it at startup. Flyway is deferred for this demo.
 
 ## 6. API and Error Contracts
 

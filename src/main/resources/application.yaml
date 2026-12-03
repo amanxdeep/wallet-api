@@ -7,6 +7,11 @@ spring:
     hikari:
       # A single connection serializes database access within this application.
       maximum-pool-size: 1
+  jpa:
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   sql:
     init:
       mode: always

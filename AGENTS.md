@@ -4,11 +4,15 @@ Instructions for AI coding agents and contributors working in this repository.
 
 ## 1. Project Overview
 
-Financial backend for wallets, accounts, and transfers.
+Local wallet demo for account creation, simulated deposits, balance lookups, and transfers.
 
-- **Stack:** Java 21, Spring Boot 4.2, Maven (wrapper), Spring Web MVC, Spring Data JPA, Bean Validation, H2, Lombok.
+- **Stack:** Java 21, Spring Boot 4.2, Maven (wrapper), Spring Web MVC, Spring Data JPA, Hibernate, Bean Validation, SQLite, Lombok.
 - **Priorities, in order:** correctness → auditability → concurrency safety → explicit domain behavior → speed of delivery.
 - **Core rule:** Never guess product rules. If a money, account, authorization, or transaction behavior is ambiguous and could change correctness, **stop and ask**. State the question and the options you see.
+
+The current demo binds to `127.0.0.1` and uses a single connection to the local `wallet.db` SQLite file. Its documented money contract is INR in whole paise, represented by Java `long` and SQLite `INTEGER`. Keep this representation unless the product contract changes. Spring initializes the schema with `schema.sql` and Hibernate validates the mapping. The API contract is in [README.md](README.md).
+
+The take-home scope defers Flyway, OpenAPI, authentication and ownership, a ledger, and idempotency. Apply the rules for each deferred capability when adding it. The remaining rules apply to changes within the current demo scope.
 
 ### Ask before deciding (open product rules)
 
@@ -116,9 +120,9 @@ Never expose stack traces, SQL, credentials, or provider internals in responses.
 ## 6. Persistence
 
 - Spring Data JPA for all access.
-- H2 is for local development and tests only, unless explicitly chosen as the production database. Document whether it runs in-memory or file mode.
+- The demo uses file-backed SQLite locally and temporary SQLite files in integration tests. Confirm the database choice before adding a deployment configuration.
 - **Flyway** migration for every schema change. Never edit an already-applied migration.
-- `spring.jpa.hibernate.ddl-auto=validate` for anything beyond throwaway H2 bootstrapping. Never `update` or `create` in deployment.
+- Use `spring.jpa.hibernate.ddl-auto=validate`. Never use `update` or `create` in deployment.
 - Database constraints carry the invariants: unique indexes, foreign keys, CHECK, NOT NULL, owner/tenant scoping.
 - Timestamps stored in UTC and typed explicitly in the API (for example `Instant`, ISO-8601).
 - `@Transactional` at service boundaries; keep transactions as short as correctness allows.

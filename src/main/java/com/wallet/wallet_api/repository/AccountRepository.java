@@ -1,52 +1,33 @@
 package com.wallet.wallet_api.repository;
 
-import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import com.wallet.wallet_api.entity.Account;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 import java.util.UUID;
 
-@Repository
-@RequiredArgsConstructor
-public class AccountRepository {
-    private final JdbcTemplate jdbc;
+public interface AccountRepository extends JpaRepository<Account, UUID> {
+    @Query("select a.balancePaise from Account a where a.id = :accountId")
+    Optional<Long> findBalance(@Param("accountId") UUID accountId);
 
-    public void insert(UUID accountId) {
-        int inserted = jdbc.update("INSERT INTO accounts (id) VALUES (?)", accountId.toString());
-        if (inserted != 1) {
-            throw new IllegalStateException("Expected to insert one account.");
-        }
-    }
+    // Checking funds in the UPDATE makes the check and debit atomic.
+    @Modifying
+    @Query("""
+            update Account a
+            set a.balancePaise = a.balancePaise - :amountPaise
+            where a.id = :accountId and a.balancePaise >= :amountPaise
+            """)
+    int debitIfFunded(@Param("accountId") UUID accountId, @Param("amountPaise") long amountPaise);
 
-    public Optional<Long> findBalance(UUID accountId) {
-        return jdbc.queryForList("SELECT balance_paise FROM accounts WHERE id = ?",
-                Long.class, accountId.toString()).stream().findFirst();
-    }
-
-    public boolean debitIfFunded(UUID accountId, long amountPaise) {
-        // Checking funds in the UPDATE makes the check and debit atomic.
-        int updated = jdbc.update("""
-                UPDATE accounts SET balance_paise = balance_paise - ?
-                WHERE id = ? AND balance_paise >= ?
-                """, amountPaise, accountId.toString(), amountPaise);
-        return updatedOneAccount(updated);
-    }
-
-    public boolean creditIfWithinRange(UUID accountId, long amountPaise) {
-        // Bound the current balance before addition so the sum fits in a signed 64-bit integer.
-        int updated = jdbc.update("""
-                UPDATE accounts SET balance_paise = balance_paise + ?
-                WHERE id = ? AND balance_paise <= ?
-                """, amountPaise, accountId.toString(), Long.MAX_VALUE - amountPaise);
-        return updatedOneAccount(updated);
-    }
-
-    private static boolean updatedOneAccount(int updated) {
-        return switch (updated) {
-            case 0 -> false;
-            case 1 -> true;
-            default -> throw new IllegalStateException("Unexpected account update count: " + updated);
-        };
-    }
+    @Modifying
+    @Query("""
+            update Account a
+            set a.balancePaise = a.balancePaise + :amountPaise
+            where a.id = :accountId and a.balancePaise <= :maxBalanceBeforeCredit
+            """)
+    int creditIfWithinRange(@Param("accountId") UUID accountId, @Param("amountPaise") long amountPaise,
+            @Param("maxBalanceBeforeCredit") long maxBalanceBeforeCredit);
 }

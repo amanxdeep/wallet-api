@@ -1,6 +1,7 @@
 package com.wallet.wallet_api.service;
 
 import com.wallet.wallet_api.dto.AccountResponse;
+import com.wallet.wallet_api.entity.Account;
 import com.wallet.wallet_api.exception.AccountNotFoundException;
 import com.wallet.wallet_api.exception.BalanceOverflowException;
 import com.wallet.wallet_api.exception.InsufficientFundsException;
@@ -14,15 +15,14 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-public class JdbcWalletService implements WalletService {
+public class JpaWalletService implements WalletService {
     private final AccountRepository accounts;
 
     @Override
     @Transactional
     public AccountResponse createAccount() {
-        UUID accountId = UUID.randomUUID();
-        accounts.insert(accountId);
-        return new AccountResponse(accountId, 0L);
+        Account account = accounts.save(new Account());
+        return new AccountResponse(account.getId(), 0L);
     }
 
     @Override
@@ -40,7 +40,7 @@ public class JdbcWalletService implements WalletService {
         if (fromAccountId.equals(toAccountId)) {
             throw new SameAccountTransferException();
         }
-        if (!accounts.debitIfFunded(fromAccountId, amountPaise)) {
+        if (accounts.debitIfFunded(fromAccountId, amountPaise) == 0) {
             // A zero-row debit can also mean the source account is missing.
             balanceOf(fromAccountId);
             throw new InsufficientFundsException();
@@ -59,7 +59,8 @@ public class JdbcWalletService implements WalletService {
     }
 
     private void credit(UUID accountId, long amountPaise) {
-        if (!accounts.creditIfWithinRange(accountId, amountPaise)) {
+        long maxBalanceBeforeCredit = Long.MAX_VALUE - amountPaise;
+        if (accounts.creditIfWithinRange(accountId, amountPaise, maxBalanceBeforeCredit) == 0) {
             // Check account existence before reporting overflow.
             balanceOf(accountId);
             throw new BalanceOverflowException();

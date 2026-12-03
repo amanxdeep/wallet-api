@@ -4,8 +4,8 @@ Build four endpoints in the existing Java 21 and Spring Boot 4.2.0 scaffold. The
 
 ## Scope and storage
 
-- Use Spring MVC, `JdbcTemplate`, and a local SQLite file. Configure the JDBC URL explicitly and initialize the schema on startup. Use a temporary SQLite file per integration test. If the initial SQLite startup check fails, record the failure and use H2 in-memory only if the user selects the fallback. Run the same HTTP and transaction tests on the selected engine.
-- Use one `accounts` table. Store a server-generated UUID as a canonical string primary key and `balance_paise` as a non-null signed 64-bit integer with default zero and a nonnegative check. For SQLite use a `STRICT` table with `TEXT` and `INTEGER` columns. Create it once and preserve existing rows on restart. H2 requires its own compatible DDL, including `BIGINT` for the balance, if selected.
+- Use Spring MVC and Spring Data JPA with Hibernate’s SQLite dialect. Configure `jdbc:sqlite:wallet.db` for local runs. Run `schema.sql` on startup and configure Hibernate to validate the schema. Use temporary SQLite files for integration tests.
+- Map `Account` to one `STRICT` SQLite `accounts` table. Store a server-generated UUID as a canonical string in the `TEXT` primary key and `balance_paise` as a non-null signed 64-bit `INTEGER` with default zero and a nonnegative check. Use `CREATE TABLE IF NOT EXISTS` to preserve existing rows on restart.
 - All money is INR in whole paise. Accept amounts from 1 through `Long.MAX_VALUE`. Keep arithmetic integral from JSON parsing through SQL binding and response serialization.
 - Authentication, a ledger, idempotency, Flyway, and OpenAPI are deferred for this take-home. Document that repeating a deposit or transfer after a lost response can apply it twice.
 
@@ -28,9 +28,9 @@ For transfers, validate request shape first. Compare parsed UUIDs and return `42
 
 ## Transaction implementation
 
-1. Use one Spring-managed JDBC transaction per transfer. After request validation, make the first database statement a guarded debit: `UPDATE accounts SET balance_paise = balance_paise - ? WHERE id = ? AND balance_paise >= ?`. Bind the validated amount to both amount parameters. If zero rows change, check source existence inside the transaction to select the error.
-2. Credit with `UPDATE accounts SET balance_paise = balance_paise + ? WHERE id = ? AND balance_paise <= ?`. Bind `Long.MAX_VALUE - amountPaise` as the last parameter. Use the same guarded credit for deposits and read the resulting deposit balance inside its write transaction.
-3. Require exactly one affected row for each successful update. If a credit changes zero rows, check destination existence and throw the appropriate unchecked domain exception. Let domain and database exceptions leave the service so Spring rolls back before the HTTP layer maps the error. Return success after commit.
+1. Use one Spring-managed JPA transaction per transfer at the service boundary. Start database work with the `AccountRepository` modifying JPQL query `debitIfFunded`, which subtracts the amount only when the source balance covers it. If zero rows change, query the source balance inside the transaction to select the error.
+2. Use `creditIfWithinRange`, a modifying JPQL query, to add the amount only when the existing balance is at most `Long.MAX_VALUE - amountPaise`. Use the same guarded credit for deposits and read the resulting deposit balance with the repository’s scalar query inside its write transaction.
+3. Each update targets a single primary key. If a credit changes zero rows, check destination existence and throw the appropriate unchecked domain exception. Let domain and database exceptions leave the service so Spring rolls back before the HTTP layer maps the error. Return success after commit.
 4. For this single-process SQLite demo, use a one-connection pool. Concurrent HTTP calls queue for that connection. A test through this pool exercises request serialization. A claim about SQLite lock contention would require independent connections.
 
 ## 60-minute build order
@@ -39,7 +39,7 @@ Use the existing Git repository and commit each working milestone after its chec
 
 | Time | Deliverable and acceptance check |
 |---|---|
-| 0–10 min | Configure JDBC and the selected database. Compile and run the first Spring Boot 4 MockMvc test. Start the app against a fresh database and confirm schema initialization. |
+| 0–10 min | Configure Spring Data JPA, the Hibernate SQLite dialect, and schema startup. Compile and run the first Spring Boot 4 MockMvc test. Start the app against a fresh SQLite file and confirm schema initialization and validation. |
 | 10–25 min | Implement account creation, deposits, and balance reads. Check a fresh account starts at zero, a deposit of 1,000 paise returns 1,000, and a subsequent read agrees. |
 | 25–40 min | Implement the transactional transfer. Run the successful-transfer, insufficient-funds, and post-debit rollback tests below. |
 | 40–50 min | Exercise invalid JSON fields and amounts through MockMvc, including error precedence for identical IDs. Verify denied requests preserve balances. |
@@ -47,7 +47,7 @@ Use the existing Git repository and commit each working milestone after its chec
 
 ## Transaction acceptance tests
 
-Exercise the HTTP endpoints against the actual selected database. Set up accounts through the API. Keep the test methods outside a wrapping test transaction so each follow-up balance read observes committed state.
+Exercise the HTTP endpoints against a temporary SQLite database. Set up accounts through the API. Keep the test methods outside a wrapping test transaction so each follow-up balance read observes committed state. Verify separately that an account already present in a SQLite file remains readable and writable after application startup.
 
 | Case | Action | Expected result |
 |---|---|---|
