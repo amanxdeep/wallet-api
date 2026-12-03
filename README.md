@@ -1,55 +1,289 @@
-# Wallet API
+# 💸 Wallet API
 
-A local demo wallet API built with Java 21, Spring Boot, and SQLite. It stores balances in whole INR paise as signed 64-bit integers. The API binds to loopback for local use.
+A small, local wallet API built with Java 21 and Spring Boot. It creates accounts, simulates deposits, reads balances, and transfers funds using SQLite. Balances are represented as whole INR paise, and the server binds to loopback for local use.
 
-## Run locally
+> **Scope:** This is a take-home/demo service, not a production wallet. It has no authentication, account ownership, ledger, or idempotency support. See [Limitations](#limitations).
 
-Run these commands from the repository root with JDK 21:
+## 🎯 Overview
 
-| Action | Windows PowerShell | macOS / Linux |
-| --- | --- | --- |
-| Start the API | `.\mvnw.cmd spring-boot:run` | `./mvnw spring-boot:run` |
-| Run tests | `.\mvnw.cmd test` | `./mvnw test` |
-| Full verification | `.\mvnw.cmd verify` | `./mvnw verify` |
+**Project metadata:**
 
-The application creates `wallet.db` and its schema on startup, preserving account rows across restarts. Stop the server before running the remaining commands if it holds the local database open.
+- **Group ID:** `com.wallet`
+- **Artifact ID:** `wallet-api`
+- **Version:** `0.0.1-SNAPSHOT`
+- **Java:** 21
+- **Spring Boot:** 4.2.0
+- **Database:** SQLite file (`wallet.db`)
+- **API base path:** `/api/v1`
 
-## HTTP API
+## ✨ Features
 
-All routes use `/api/v1`. Amounts are positive integer paise; no floating point or fractional JSON amounts are accepted.
+### 💳 Wallet operations
 
-| Method | Route | Request | Success |
-| --- | --- | --- | --- |
-| `POST` | `/accounts` | Empty body | `201` with `accountId` and `balancePaise: 0` |
-| `POST` | `/accounts/{accountId}/deposits` | `{"amountPaise":1000}` | `200` with account ID and resulting balance |
-| `POST` | `/transfers` | `{"fromAccountId":"…","toAccountId":"…","amountPaise":300}` | `204`, empty body |
-| `GET` | `/accounts/{accountId}/balance` | — | `200` with account ID and current balance |
+- **Account creation:** Create an account with a server-generated UUID and zero starting balance.
+- **Simulated deposits:** Credit a positive amount in paise.
+- **Balance lookup:** Read the current balance for an account.
+- **Transfers:** Debit one account and credit another in a single database transaction.
 
-Example session (replace IDs with IDs returned by account creation):
+### 🛡️ Input and data integrity
 
-```sh
+- **Integer money representation:** Use signed 64-bit integer paise; floating-point and fractional JSON amounts are rejected.
+- **Strict request parsing:** Reject unknown JSON fields, trailing tokens, malformed UUIDs, non-integer amounts, and amounts outside the supported range.
+- **Guarded balance updates:** Debit only when funds are sufficient and credit only when the resulting balance fits in a signed 64-bit integer.
+- **Atomic transfers:** A failed credit or missing destination rolls back the debit.
+- **Consistent errors:** Return a JSON error envelope with a stable code, request ID, and request path.
+- **Loopback binding:** Listen on `127.0.0.1` for the local demo.
+
+## 🏗️ Architecture & Design
+
+- **Layered design:** `WalletController` handles HTTP; `WalletService` defines use cases; `JdbcWalletService` owns wallet behavior and transaction boundaries; `AccountRepository` owns SQL access.
+- **JDBC persistence:** Use `JdbcTemplate` and explicit conditional SQL updates against SQLite.
+- **Transaction boundary:** `@Transactional` wraps deposits and transfers so domain failures roll back changes.
+- **DTO contracts:** Java records define request and response shapes without exposing database objects.
+- **Centralized exception mapping:** `WalletExceptionHandler` maps domain and framework errors to the documented response envelope.
+- **Detailed architecture:** See [ARCHITECTURE.md](ARCHITECTURE.md) for diagrams and transaction flow.
+
+## 💻 Technology Stack
+
+- **Language:** Java 21
+- **Framework:** Spring Boot 4.2.0
+- **HTTP:** Spring Web MVC
+- **Persistence:** Spring JDBC / `JdbcTemplate`
+- **Database:** SQLite with the Xerial JDBC driver
+- **Validation:** Jakarta Bean Validation
+- **Connection pool:** HikariCP, configured with one connection for this local demo
+- **Tests:** JUnit 5, Spring Boot test support, MockMvc
+- **Build:** Maven Wrapper
+- **Boilerplate reduction:** Lombok
+
+## 🛠️ Prerequisites
+
+- JDK 21
+- Git (to clone the repository)
+
+The Maven Wrapper is included, so a separate Maven installation is not required.
+
+## 📦 Quick Start
+
+Run commands from the repository root.
+
+### 1. Start the API
+
+**Windows PowerShell**
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+**macOS / Linux**
+
+```bash
+./mvnw spring-boot:run
+```
+
+The service listens at `http://127.0.0.1:8080`. On startup, it initializes the schema in `wallet.db` and preserves account rows across restarts. Integration tests use separate temporary database files.
+
+### 2. Run tests and verification
+
+**Windows PowerShell**
+
+```powershell
+.\mvnw.cmd test
+.\mvnw.cmd verify
+```
+
+**macOS / Linux**
+
+```bash
+./mvnw test
+./mvnw verify
+```
+
+## 📋 REST API
+
+All endpoints are under `/api/v1`. Account identifiers are UUIDs. Money values are positive whole paise in JSON integer form.
+
+Account creation, deposits, and balance lookups return `accountId` and `balancePaise` inside `data`.
+
+| Method | Endpoint | Purpose | Success |
+|---|---|---|---|
+| `POST` | `/accounts` | Create an empty account; request body must be empty | `201 Created` |
+| `POST` | `/accounts/{accountId}/deposits` | Simulate a deposit | `200 OK` |
+| `POST` | `/transfers` | Transfer between two different accounts | `204 No Content` |
+| `GET` | `/accounts/{accountId}/balance` | Read an account balance; request body must be empty | `200 OK` |
+
+### Create an account
+
+```http
+POST /api/v1/accounts
+```
+
+No request body is accepted.
+
+```json
+{
+  "data": {
+    "accountId": "c0a80123-4567-489a-bcde-0123456789ab",
+    "balancePaise": 0
+  }
+}
+```
+
+### Deposit funds
+
+```http
+POST /api/v1/accounts/c0a80123-4567-489a-bcde-0123456789ab/deposits
+Content-Type: application/json
+```
+
+```json
+{
+  "amountPaise": 1000
+}
+```
+
+The response contains the resulting balance:
+
+```json
+{
+  "data": {
+    "accountId": "c0a80123-4567-489a-bcde-0123456789ab",
+    "balancePaise": 1000
+  }
+}
+```
+
+### Transfer funds
+
+```http
+POST /api/v1/transfers
+Content-Type: application/json
+```
+
+```json
+{
+  "fromAccountId": "c0a80123-4567-489a-bcde-0123456789ab",
+  "toAccountId": "d0a80123-4567-489a-bcde-0123456789ab",
+  "amountPaise": 300
+}
+```
+
+On success the response is `204 No Content` with an empty body.
+
+### Read a balance
+
+```http
+GET /api/v1/accounts/c0a80123-4567-489a-bcde-0123456789ab/balance
+```
+
+```json
+{
+  "data": {
+    "accountId": "c0a80123-4567-489a-bcde-0123456789ab",
+    "balancePaise": 700
+  }
+}
+```
+
+### Run the full flow in PowerShell
+
+Start the server, then run these commands in a second terminal. The final balances are 700 and 300 paise.
+
+```powershell
+$api = 'http://127.0.0.1:8080/api/v1'
+$source = (Invoke-RestMethod -Method Post -Uri "$api/accounts").data
+$destination = (Invoke-RestMethod -Method Post -Uri "$api/accounts").data
+Invoke-RestMethod -Method Post -Uri "$api/accounts/$($source.accountId)/deposits" `
+    -ContentType 'application/json' -Body '{"amountPaise":1000}'
+$transfer = @{
+    fromAccountId = $source.accountId
+    toAccountId = $destination.accountId
+    amountPaise = 300
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$api/transfers" -ContentType 'application/json' -Body $transfer
+(Invoke-RestMethod -Uri "$api/accounts/$($source.accountId)/balance").data
+(Invoke-RestMethod -Uri "$api/accounts/$($destination.accountId)/balance").data
+```
+
+### Example with curl
+
+Replace the example IDs with the `data.accountId` values returned by account creation.
+
+```bash
 curl -i -X POST http://127.0.0.1:8080/api/v1/accounts
+
 curl -i -X POST http://127.0.0.1:8080/api/v1/accounts/ACCOUNT_ID/deposits \
-  -H 'Content-Type: application/json' -d '{"amountPaise":1000}'
+  -H "Content-Type: application/json" \
+  -d '{"amountPaise":1000}'
+
 curl -i -X POST http://127.0.0.1:8080/api/v1/transfers \
-  -H 'Content-Type: application/json' \
+  -H "Content-Type: application/json" \
   -d '{"fromAccountId":"SOURCE_ID","toAccountId":"DESTINATION_ID","amountPaise":300}'
+
 curl -i http://127.0.0.1:8080/api/v1/accounts/ACCOUNT_ID/balance
 ```
 
-Errors use the same JSON envelope: `timestamp`, `status`, `code`, `message`, `path`, and `requestId`.
+## ⚠️ Errors
 
-| Status | Code / meaning |
-| --- | --- |
-| `400` | `INVALID_REQUEST` — invalid JSON, malformed ID, unknown field, or invalid/missing request value |
-| `404` | `ACCOUNT_NOT_FOUND` — the requested account does not exist |
-| `422` | `INSUFFICIENT_FUNDS`, `SAME_ACCOUNT_TRANSFER`, or `BALANCE_OVERFLOW` — request conflicts with a domain rule |
-| `500` | `INTERNAL_ERROR` — unexpected server error |
+Errors use a consistent JSON envelope. `X-Request-Id` is generated for each request and is also included in the error body.
 
-Transfers debit and credit within one database transaction. Insufficient funds, missing destination, or balance overflow leaves the source balance unchanged.
+```json
+{
+  "timestamp": "2026-12-03T10:30:00Z",
+  "status": 422,
+  "code": "INSUFFICIENT_FUNDS",
+  "message": "The source account has insufficient funds.",
+  "path": "/api/v1/transfers",
+  "requestId": "6e22f51c-7c50-46f2-a9c2-20dc2a38d93b"
+}
+```
 
-## What I'd do next
+| Status | Error code | Meaning |
+|---|---|---|
+| `400 Bad Request` | `INVALID_REQUEST` | Invalid JSON, malformed UUID, unknown field, or invalid/missing amount |
+| `404 Not Found` | `ACCOUNT_NOT_FOUND` | The referenced account does not exist |
+| `422 Unprocessable Content` | `INSUFFICIENT_FUNDS` | Source balance is less than the transfer amount |
+| `422 Unprocessable Content` | `SAME_ACCOUNT_TRANSFER` | Source and destination IDs are identical |
+| `422 Unprocessable Content` | `BALANCE_OVERFLOW` | The resulting balance would exceed the supported range |
+| `500 Internal Server Error` | `INTERNAL_ERROR` | An unexpected server error occurred |
 
-There is no authentication, ledger, or idempotency support in this take-home. Anyone who can reach the local app can operate on account IDs. If a deposit or transfer succeeds but its response is lost, repeating the request can apply it a second time. Clients should not blindly retry money-moving requests.
+## 💾 Storage and Transaction Semantics
 
-Next I would add an idempotency key persisted with a request fingerprint and original result, plus concurrency tests for duplicate requests; this makes retries safe. I would add an append-only ledger and reconciliation so balances can be audited and rebuilt from transaction facts. I would then add authentication and account ownership checks, ensuring account IDs alone cannot authorize access. These were left out to keep the demo scope focused on transactional balance behavior.
+- The database file is `wallet.db` in the working directory.
+- The `accounts` table stores a canonical UUID string and a nonnegative `INTEGER` balance in paise.
+- SQLite `STRICT` mode and a database `CHECK` constraint protect the stored representation.
+- Debits use a conditional SQL update that only succeeds when the source has sufficient funds.
+- Credits use a conditional SQL update that prevents signed 64-bit overflow.
+- A transfer debits first and credits second in one Spring-managed transaction. Any domain failure after the debit causes the transaction to roll back.
+- The Hikari pool is limited to one connection; this serializes database work for the local single-process demo. It is not a multi-instance coordination mechanism.
+
+## ✅ Tests
+
+`TransferHttpIntegrationTests` exercises the HTTP endpoints against temporary SQLite databases. The current cases cover:
+
+- Successful transfer and resulting balances.
+- Insufficient funds leaves balances unchanged.
+- Missing source leaves the destination unchanged. Missing destination or destination overflow rolls back the source debit.
+- Identical account IDs return a domain error even when the account is missing.
+- Invalid transfer amounts and unknown JSON fields return `400` and preserve both balances.
+- Concurrent transfers through the single-connection pool cannot spend the same funds twice.
+
+## 🧭 Limitations
+
+This project intentionally focuses on atomic balance updates in a small local demo:
+
+- **No authentication or authorization:** Anyone who can reach the API can operate on account IDs.
+- **No account ownership model:** Account IDs are identifiers, not access controls.
+- **No idempotency keys:** If a deposit or transfer succeeds but its response is lost, retrying can apply it again. Clients must not blindly retry money-moving requests.
+- **No ledger or audit history:** Only the current balance is stored; past operations cannot be independently audited or replayed.
+- **No provider-backed funding:** Deposits are simulated by the API.
+- **Single-process local storage:** SQLite and the one-connection pool are intended for local use, not horizontally scaled production traffic.
+- **Schema and API documentation:** Spring initializes the SQLite schema at startup. The HTTP contract is documented above. Flyway and OpenAPI are deferred in the [take-home plan](PLAN.md).
+
+## 🚀 Future Improvements
+
+1. Add idempotency keys with persisted request fingerprints and stored original responses.
+2. Introduce an append-only ledger and reconciliation so balances can be audited and rebuilt.
+3. Add authentication, account ownership, and authorization checks.
+4. Test duplicate requests after adding idempotency and test concurrent transfers across independent database connections if the app moves beyond a single connection.
+5. Evaluate a production database and migration strategy if deployment or multiple application instances become requirements.
