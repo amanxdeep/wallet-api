@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+// Rebuild the context for each test so it gets its own SQLite file and connection pool.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class TransferHttpIntegrationTests {
     @TempDir
@@ -141,13 +142,15 @@ class TransferHttpIntegrationTests {
 
     private String createAccount() throws Exception {
         String body = mvc.perform(post("/api/v1/accounts")).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.balancePaise").value(0)).andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.accountId");
+                .andExpect(jsonPath("$.data.balancePaise").value(0)).andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.data.accountId");
     }
 
     private String createFundedAccount() throws Exception {
         String id = createAccount();
-        deposit(id, 1000).andExpect(status().isOk()).andExpect(jsonPath("$.balancePaise").value(1000));
+        deposit(id, 1000).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(id))
+                .andExpect(jsonPath("$.data.balancePaise").value(1000));
         return id;
     }
 
@@ -169,6 +172,7 @@ class TransferHttpIntegrationTests {
 
     private void assertBalance(String id, long expected) throws Exception {
         mvc.perform(get("/api/v1/accounts/{id}/balance", id)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.balancePaise").value(expected));
+                .andExpect(jsonPath("$.data.accountId").value(id))
+                .andExpect(jsonPath("$.data.balancePaise").value(expected));
     }
 }

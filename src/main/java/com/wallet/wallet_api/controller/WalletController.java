@@ -1,6 +1,7 @@
 package com.wallet.wallet_api.controller;
 
 import com.wallet.wallet_api.dto.AccountResponse;
+import com.wallet.wallet_api.dto.ApiResponse;
 import com.wallet.wallet_api.dto.DepositRequest;
 import com.wallet.wallet_api.dto.TransferRequest;
 import com.wallet.wallet_api.service.WalletService;
@@ -27,14 +28,15 @@ public class WalletController {
 
     @PostMapping("/accounts")
     @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponse createAccount(HttpServletRequest request) throws IOException {
+    public ApiResponse<AccountResponse> createAccount(HttpServletRequest request) throws IOException {
         requireEmptyBody(request);
-        return walletService.createAccount();
+        return new ApiResponse<>(walletService.createAccount());
     }
 
     @PostMapping("/accounts/{accountId}/deposits")
-    public AccountResponse deposit(@PathVariable UUID accountId, @Valid @RequestBody DepositRequest request) {
-        return walletService.deposit(accountId, request.amountPaise());
+    public ApiResponse<AccountResponse> deposit(@PathVariable UUID accountId,
+            @Valid @RequestBody DepositRequest request) {
+        return new ApiResponse<>(walletService.deposit(accountId, request.amountPaise()));
     }
 
     @PostMapping("/transfers")
@@ -44,12 +46,14 @@ public class WalletController {
     }
 
     @GetMapping("/accounts/{accountId}/balance")
-    public AccountResponse getBalance(@PathVariable UUID accountId, HttpServletRequest request) throws IOException {
+    public ApiResponse<AccountResponse> getBalance(@PathVariable UUID accountId, HttpServletRequest request)
+            throws IOException {
         requireEmptyBody(request);
-        return walletService.getBalance(accountId);
+        return new ApiResponse<>(walletService.getBalance(accountId));
     }
 
     private static void requireEmptyBody(HttpServletRequest request) throws IOException {
+        // Read one byte to detect a body even when the request has no Content-Length.
         if (request.getInputStream().read() != -1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
