@@ -5,6 +5,7 @@ spring:
     url: jdbc:sqlite:wallet.db
     driver-class-name: org.sqlite.JDBC
     hikari:
+      # A single connection serializes database access within this application.
       maximum-pool-size: 1
   sql:
     init:

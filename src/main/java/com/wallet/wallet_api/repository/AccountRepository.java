@@ -25,6 +25,7 @@ public class AccountRepository {
     }
 
     public boolean debitIfFunded(UUID accountId, long amountPaise) {
+        // Checking funds in the UPDATE makes the check and debit atomic.
         int updated = jdbc.update("""
                 UPDATE accounts SET balance_paise = balance_paise - ?
                 WHERE id = ? AND balance_paise >= ?
@@ -33,6 +34,7 @@ public class AccountRepository {
     }
 
     public boolean creditIfWithinRange(UUID accountId, long amountPaise) {
+        // Bound the current balance before addition so the sum fits in a signed 64-bit integer.
         int updated = jdbc.update("""
                 UPDATE accounts SET balance_paise = balance_paise + ?
                 WHERE id = ? AND balance_paise <= ?

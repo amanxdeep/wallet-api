@@ -41,9 +41,11 @@ public class JdbcWalletService implements WalletService {
             throw new SameAccountTransferException();
         }
         if (!accounts.debitIfFunded(fromAccountId, amountPaise)) {
+            // A zero-row debit can also mean the source account is missing.
             balanceOf(fromAccountId);
             throw new InsufficientFundsException();
         }
+        // A credit exception rolls back the debit in the same transaction.
         credit(toAccountId, amountPaise);
     }
 
@@ -58,6 +60,7 @@ public class JdbcWalletService implements WalletService {
 
     private void credit(UUID accountId, long amountPaise) {
         if (!accounts.creditIfWithinRange(accountId, amountPaise)) {
+            // Check account existence before reporting overflow.
             balanceOf(accountId);
             throw new BalanceOverflowException();
         }

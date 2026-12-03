@@ -53,6 +53,7 @@ class WalletExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        // Replace framework error bodies with the wallet envelope while preserving HTTP headers.
         if (status.is5xxServerError()) {
             log.error("Request {} failed ({})", requestId(request), exception.getClass().getName());
             return error(status, "INTERNAL_ERROR", "The request could not be completed.", headers, request);

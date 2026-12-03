@@ -23,6 +23,7 @@ class WalletWebConfiguration implements WebMvcConfigurer {
     static final String REQUEST_ID_ATTRIBUTE = WalletWebConfiguration.class.getName() + ".requestId";
 
     private static final BigInteger MAX_PAISE = BigInteger.valueOf(Long.MAX_VALUE);
+    // Enforce the same hyphenated UUID format in path variables and JSON.
     private static final Pattern UUID_PATTERN =
             Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
 
@@ -60,6 +61,7 @@ class WalletWebConfiguration implements WebMvcConfigurer {
     private static final class AmountDeserializer extends ValueDeserializer<Long> {
         @Override
         public Long deserialize(JsonParser parser, DeserializationContext context) {
+            // Check the token before conversion to reject decimals, exponents, and numeric strings.
             if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
                 return context.reportInputMismatch(Long.class, "Expected an integer amount in paise.");
             }
