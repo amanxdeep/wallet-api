@@ -2,7 +2,7 @@
 
 A small, local wallet API built with Java 21 and Spring Boot. It creates accounts, simulates deposits, reads balances, and transfers funds using SQLite. Balances are represented as whole INR paise, and the server binds to loopback for local use.
 
-> **Scope:** This is a take-home/demo service, not a production wallet. It has no authentication, account ownership, ledger, or idempotency support. See [Limitations](#limitations).
+> **Scope:** This is a take-home/demo service, not a production wallet. It has no authentication, account ownership, ledger, or idempotency support. See [Limitations](#-limitations).
 
 ## 🎯 Overview
 
@@ -10,7 +10,6 @@ A small, local wallet API built with Java 21 and Spring Boot. It creates account
 
 - **Group ID:** `com.wallet`
 - **Artifact ID:** `wallet-api`
-- **Version:** `0.0.1-SNAPSHOT`
 - **Java:** 21
 - **Spring Boot:** 4.2.0
 - **Database:** SQLite file (`wallet.db`)
